@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { LoadingStack } from "@/components/ui/LoadingStack";
 import { Surface } from "@/components/ui/Surface";
 
@@ -115,13 +116,14 @@ export function RecommendationResults() {
           {error}
         </p>
 
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="sm"
           onClick={() => setRetryCount((count) => count + 1)}
-          className="w-fit rounded-full bg-olive px-4 py-2 font-medium text-white"
+          className="w-fit"
         >
           Try Again
-        </button>
+        </Button>
       </Surface>
     );
   }
