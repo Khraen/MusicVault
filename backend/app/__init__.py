@@ -12,6 +12,8 @@ from app.routes.recommendation import recommendation_bp
 from app.routes.spotify import spotify_bp
 from app.routes.taste import taste_bp
 from app.routes.user import user_bp
+from app.routes.discovery import discovery_bp
+from app.routes.swipe import swipe_bp
 
 
 def create_app():
@@ -57,6 +59,11 @@ def create_app():
     )
     api.register_blueprint(
         taste_bp,
+        url_prefix="/api/v1",
+    )
+
+    api.register_blueprint(
+        swipe_bp,
         url_prefix="/api/v1",
     )
 
