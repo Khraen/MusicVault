@@ -6,17 +6,14 @@ from typing import ClassVar
 from flask import current_app, g
 from flask.views import MethodView
 from flask_smorest import Blueprint, abort
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import login_required
 from app.schemas.discovery import (
     DiscoveryQuerySchema,
     DiscoveryResponseSchema,
-    SwipeRequestSchema,
-    SwipeResponseSchema,
 )
 from app.services.discovery import generate_discovery
-from db.queries.preferences import set_preference
 from db.session import SessionLocal
 
 discovery_bp = Blueprint(
@@ -153,86 +150,4 @@ class DiscoveryResource(MethodView):
         return {
             "items": items,
             "algorithm_version": result.algorithm_version,
-        }
-
-
-# =========================================================
-# 3. Record Swipe Decisions
-# =========================================================
-
-
-SWIPE_PREFERENCE_TYPES = {
-    "keep": "liked",
-    "pass": "disliked",
-    "skip": "skipped",
-}
-
-
-@discovery_bp.route("/swipe")
-class SwipeResource(MethodView):
-
-    decorators: ClassVar[list] = [login_required]
-
-    @discovery_bp.arguments(
-        SwipeRequestSchema,
-    )
-    @discovery_bp.response(
-        200,
-        SwipeResponseSchema,
-    )
-    @discovery_bp.alt_response(
-        400,
-        description="Invalid swipe decision",
-    )
-    @discovery_bp.alt_response(
-        401,
-        description="Not logged in",
-    )
-    @discovery_bp.alt_response(
-        404,
-        description="Song not found",
-    )
-    @discovery_bp.alt_response(
-        503,
-        description="MusicVault database temporarily unavailable",
-    )
-    def post(self, data):
-        """Persist an authenticated user's swipe decision."""
-
-        preference_type = SWIPE_PREFERENCE_TYPES[data["action"]]
-
-        with SessionLocal() as db:
-            try:
-                preference = set_preference(
-                    db=db,
-                    user_id=g.current_user.id,
-                    song_id=data["song_id"],
-                    preference_type=preference_type,
-                )
-
-            except IntegrityError:
-                abort(
-                    404,
-                    message="Song not found.",
-                )
-
-            except ValueError as exc:
-                abort(
-                    400,
-                    message=str(exc),
-                )
-
-            except SQLAlchemyError:
-                db.rollback()
-
-                current_app.logger.exception("Failed to save swipe preference")
-
-                abort(
-                    503,
-                    message=("MusicVault database temporarily unavailable"),
-                )
-
-        return {
-            "song_id": preference.song_id,
-            "preference_type": preference.preference_type,
         }

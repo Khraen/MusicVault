@@ -113,26 +113,3 @@ class DiscoveryResponseSchema(Schema):
     )
 
     algorithm_version = fields.String(required=True)
-
-
-class SwipeRequestSchema(Schema):
-    """Validate a user's Keep, Pass, or Skip decision."""
-
-    song_id = fields.UUID(required=True)
-
-    action = fields.String(
-        required=True,
-        validate=validate.OneOf(["keep", "pass", "skip"]),
-    )
-
-    deck_position = fields.Integer(
-        required=True,
-        validate=validate.Range(min=0),
-    )
-
-
-class SwipeResponseSchema(Schema):
-    """Response returned after recording a swipe decision."""
-
-    song_id = fields.UUID(required=True)
-    preference_type = fields.String(required=True)

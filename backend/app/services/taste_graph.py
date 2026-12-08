@@ -1,11 +1,9 @@
-
 """Build personalized Taste Graph responses from database inputs."""
 
 from __future__ import annotations
 
 import re
 import uuid
-
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -68,10 +66,7 @@ def build_taste_graph(
     if not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
 
-    artists_by_id = {
-        artist.id: artist
-        for artist in inputs.artists
-    }
+    artists_by_id = {artist.id: artist for artist in inputs.artists}
 
     seed_ids = inputs.seed_artist_ids & artists_by_id.keys()
 
@@ -247,10 +242,7 @@ def build_taste_graph(
 
     nodes = ordered_nodes[:limit]
 
-    kept_ids = {
-        node["id"]
-        for node in nodes
-    }
+    kept_ids = {node["id"] for node in nodes}
 
     # 9. Retain only edges with valid endpoints.
     edges = [
