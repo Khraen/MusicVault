@@ -1,12 +1,11 @@
-
 """Discovery Engine API request and response schemas."""
 
 from marshmallow import Schema, fields, validate
 
-
 # =========================================================
 # 1. Request Query Parameters
 # =========================================================
+
 
 class DiscoveryQuerySchema(Schema):
     limit = fields.Integer(
@@ -29,6 +28,7 @@ class DiscoveryQuerySchema(Schema):
 # =========================================================
 # 2. Song Metadata
 # =========================================================
+
 
 class DiscoverySongSchema(Schema):
     id = fields.UUID(required=True)
@@ -56,6 +56,7 @@ class DiscoverySongSchema(Schema):
 # 3. Recommendation Explanation
 # =========================================================
 
+
 class DiscoveryReasonSchema(Schema):
     text = fields.String(required=True)
 
@@ -69,6 +70,7 @@ class DiscoveryReasonSchema(Schema):
 # 4. Recommendation Score Components
 # =========================================================
 
+
 class DiscoveryScoreSchema(Schema):
     graph = fields.Float(required=True)
     similarity = fields.Float(required=True)
@@ -78,6 +80,7 @@ class DiscoveryScoreSchema(Schema):
 # =========================================================
 # 5. Individual Deck Item
 # =========================================================
+
 
 class DiscoveryItemSchema(Schema):
     song = fields.Nested(
@@ -101,6 +104,7 @@ class DiscoveryItemSchema(Schema):
 # =========================================================
 # 6. Complete Discovery Response
 # =========================================================
+
 
 class DiscoveryResponseSchema(Schema):
     items = fields.List(
