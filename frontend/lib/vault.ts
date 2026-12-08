@@ -17,7 +17,13 @@ export type VaultResult<T> =
     };
 
 export interface SavedSong {
-  spotify_id: string;
+  song_id: string;
+  spotify_id: string | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  album_image_url: string | null;
+  preference_type: "liked" | "saved";
 }
 
 export interface VaultResponse {

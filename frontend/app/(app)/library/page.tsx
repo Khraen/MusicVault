@@ -1,6 +1,8 @@
+
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/ui/PageHeader";
+import { VaultLibrary } from "@/components/vault/VaultLibrary";
 
 export const metadata: Metadata = {
   title: "Vault · MusicVault",
@@ -15,7 +17,7 @@ export default function LibraryPage() {
       />
 
       <section aria-label="Saved songs" className="grid gap-6">
-        {/* content goes here. owned by the dashboard team, see docs/design-spec.md */}
+        <VaultLibrary />
       </section>
     </>
   );

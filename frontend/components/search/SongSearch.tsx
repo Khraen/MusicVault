@@ -74,13 +74,13 @@ export function SongSearch() {
         return;
       }
 
-      setSavedIds(
-        new Set(
-          result.data.items.map(
-            (song) => song.spotify_id,
-          ),
-        ),
-      );
+setSavedIds(
+  new Set(
+    result.data.items
+      .map((song) => song.spotify_id)
+      .filter((id): id is string => id !== null),
+  ),
+);
     }
 
     void loadVault();
