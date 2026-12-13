@@ -91,3 +91,38 @@ export async function saveTrackToVault(
 
   return { ok: false, error: "unknown" };
 }
+
+
+export async function removeSongFromVault(
+  songId: string,
+): Promise<VaultResult<null>> {
+  try {
+    const response = await fetch(
+      `/api/v1/vault/${encodeURIComponent(songId)}`,
+      {
+        method: "DELETE",
+        credentials: "same-origin",
+      },
+    );
+
+    if (response.ok) {
+      return { ok: true, data: null };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, error: "unauthorized" };
+    }
+
+    if (response.status === 404) {
+      return { ok: false, error: "not_found" };
+    }
+
+    if (response.status >= 500) {
+      return { ok: false, error: "service_unavailable" };
+    }
+
+    return { ok: false, error: "unknown" };
+  } catch {
+    return { ok: false, error: "service_unavailable" };
+  }
+}
