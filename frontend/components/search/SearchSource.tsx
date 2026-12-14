@@ -1,16 +1,26 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui";
 import { CatalogSearch } from "./CatalogSearch";
 import { SongSearch } from "./SongSearch";
 
+const subscribe = () => () => {};
+const getSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export function SearchSource() {
   const [source, setSource] = useState<
     "catalog" | "spotify"
   >("catalog");
+
+  const ready = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
 
   return (
     <div className="grid gap-6">
@@ -23,6 +33,7 @@ export function SearchSource() {
               : "secondary"
           }
           size="sm"
+          disabled={!ready}
           aria-pressed={source === "catalog"}
           onClick={() => setSource("catalog")}
         >
@@ -37,6 +48,7 @@ export function SearchSource() {
               : "secondary"
           }
           size="sm"
+          disabled={!ready}
           aria-pressed={source === "spotify"}
           onClick={() => setSource("spotify")}
         >

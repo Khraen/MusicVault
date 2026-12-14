@@ -1,3 +1,4 @@
+
 import {
   expect,
   test,
@@ -71,6 +72,14 @@ test.describe(
         );
 
         await page.goto("/search");
+
+        // Select Spotify instead of the default local catalog.
+        await page
+          .getByRole("button", {
+            name: "Spotify",
+            exact: true,
+          })
+          .click();
 
         const searchField =
           page.getByRole("searchbox", {
