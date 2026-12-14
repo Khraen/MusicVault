@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from app.services.graph_walk import DEFAULT_PROVIDER_WEIGHTS
 from db.queries.taste import TasteGraphInputs
 
+MAX_FRONTIER_PER_ARTIST = 8
+
 
 @dataclass(frozen=True)
 class TasteGraphResult:
@@ -29,7 +31,11 @@ def _artist_node_id(artist_id: uuid.UUID) -> str:
 def _tag_node_id(tag: str) -> str:
     """Create a normalized, stable identifier for a musical tag."""
 
-    normalized = re.sub(r"[^a-z0-9]+", "-", tag.lower()).strip("-")
+    normalized = re.sub(
+        r"[^a-z0-9]+",
+        "-",
+        tag.lower(),
+    ).strip("-")
 
     return f"tag:{normalized}"
 
@@ -117,78 +123,8 @@ def build_taste_graph(
             }
         )
 
-    # 4. Build frontier nodes.
-    frontier_connections = defaultdict(set)
-
-    for edge in inputs.edges:
-        if edge.src_artist_id in seed_ids and edge.dst_artist_id in frontier_ids:
-            frontier_connections[edge.dst_artist_id].add(edge.src_artist_id)
-
-        if edge.dst_artist_id in seed_ids and edge.src_artist_id in frontier_ids:
-            frontier_connections[edge.src_artist_id].add(edge.dst_artist_id)
-
-    frontier_nodes = []
-
-    for artist_id in sorted(frontier_ids, key=str):
-        artist = artists_by_id[artist_id]
-
-        frontier_nodes.append(
-            {
-                "id": _artist_node_id(artist_id),
-                "kind": "frontier",
-                "label": artist.name,
-                "weight": float(len(frontier_connections[artist_id])),
-            }
-        )
-
-    # 5. Aggregate artist tags across providers.
-    tag_provider_weights = defaultdict(list)
-    tag_artists = defaultdict(set)
-
-    for tag in inputs.tags:
-        if tag.artist_id not in seed_ids:
-            continue
-
-        key = (tag.artist_id, tag.tag.strip())
-
-        if not key[1]:
-            continue
-
-        tag_provider_weights[key].append(_valid_weight(tag.weight))
-        tag_artists[key[1]].add(tag.artist_id)
-
-    tag_edges = []
-
-    for (artist_id, tag_name), weights in sorted(
-        tag_provider_weights.items(),
-        key=lambda item: (str(item[0][0]), item[0][1].lower()),
-    ):
-        tag_edges.append(
-            {
-                "src": _artist_node_id(artist_id),
-                "dst": _tag_node_id(tag_name),
-                "kind": "tagged",
-                "weight": sum(weights) / len(weights),
-            }
-        )
-
-    # 6. Build tag nodes.
-    tag_nodes = []
-
-    for tag_name in sorted(tag_artists, key=str.lower):
-        tag_nodes.append(
-            {
-                "id": _tag_node_id(tag_name),
-                "kind": "tag",
-                "label": _normalize_tag_label(tag_name),
-                "weight": float(len(tag_artists[tag_name])),
-            }
-        )
-
-    # 7. Aggregate similarity relationships.
-    # Treat relationships as undirected and retain the highest score
-    # for each provider and unordered artist pair.
-
+    # 4. Aggregate provider-weighted similarity relationships.
+    # Relationships are treated as undirected.
     provider_scores = {}
 
     for edge in inputs.edges:
@@ -198,7 +134,10 @@ def build_taste_graph(
         if source_id == target_id:
             continue
 
-        if source_id not in artists_by_id or target_id not in artists_by_id:
+        if source_id not in artists_by_id:
+            continue
+
+        if target_id not in artists_by_id:
             continue
 
         provider_weight = DEFAULT_PROVIDER_WEIGHTS.get(edge.provider)
@@ -207,6 +146,7 @@ def build_taste_graph(
             continue
 
         pair = tuple(sorted((str(source_id), str(target_id))))
+
         key = (pair, edge.provider)
 
         score = _valid_weight(edge.weight)
@@ -218,7 +158,10 @@ def build_taste_graph(
 
     similarity_weights = defaultdict(float)
 
-    for ((source, target), provider), score in provider_scores.items():
+    for (
+        (source, target),
+        provider,
+    ), score in provider_scores.items():
         similarity_weights[(source, target)] += (
             DEFAULT_PROVIDER_WEIGHTS[provider] * score
         )
@@ -230,14 +173,160 @@ def build_taste_graph(
             "kind": "similar",
             "weight": weight,
         }
-        for (source, target), weight in sorted(similarity_weights.items())
+        for (
+            source,
+            target,
+        ), weight in sorted(similarity_weights.items())
     ]
 
+    # 5. Rank frontier artists by relationship strength.
+    frontier_connections = defaultdict(set)
+    frontier_strengths = defaultdict(float)
+    frontier_by_seed = defaultdict(list)
+
+    for (
+        source,
+        target,
+    ), weight in similarity_weights.items():
+
+        source_id = uuid.UUID(source)
+        target_id = uuid.UUID(target)
+
+        if source_id in seed_ids and target_id in frontier_ids:
+            seed_id = source_id
+            frontier_id = target_id
+
+        elif target_id in seed_ids and source_id in frontier_ids:
+            seed_id = target_id
+            frontier_id = source_id
+
+        else:
+            continue
+
+        frontier_connections[frontier_id].add(seed_id)
+
+        frontier_strengths[frontier_id] = max(
+            frontier_strengths[frontier_id],
+            weight,
+        )
+
+        frontier_by_seed[seed_id].append((frontier_id, weight))
+
+    # Select the strongest frontier candidates for
+    # each established artist.
+    selected_frontier_ids = set()
+
+    for seed_id in sorted(seed_ids, key=str):
+        candidates = sorted(
+            frontier_by_seed[seed_id],
+            key=lambda item: (
+                -item[1],
+                str(item[0]),
+            ),
+        )
+
+        selected_frontier_ids.update(
+            artist_id for artist_id, _ in candidates[:MAX_FRONTIER_PER_ARTIST]
+        )
+
+    frontier_nodes = []
+
+    for artist_id in sorted(
+        selected_frontier_ids,
+        key=lambda value: (
+            -frontier_strengths[value],
+            -len(frontier_connections[value]),
+            str(value),
+        ),
+    ):
+        artist = artists_by_id[artist_id]
+
+        frontier_nodes.append(
+            {
+                "id": _artist_node_id(artist_id),
+                "kind": "frontier",
+                "label": artist.name,
+                "weight": float(len(frontier_connections[artist_id])),
+            }
+        )
+
+    # 6. Aggregate artist tags across providers.
+    tag_provider_weights = defaultdict(list)
+    tag_artists = defaultdict(set)
+    tag_labels = {}
+
+    for tag in inputs.tags:
+        if tag.artist_id not in seed_ids:
+            continue
+
+        tag_name = tag.tag.strip()
+
+        if not tag_name:
+            continue
+
+        tag_id = _tag_node_id(tag_name)
+
+        if tag_id == "tag:":
+            continue
+
+        key = (tag.artist_id, tag_id)
+
+        tag_provider_weights[key].append(_valid_weight(tag.weight))
+
+        tag_artists[tag_id].add(tag.artist_id)
+
+        tag_labels.setdefault(
+            tag_id,
+            _normalize_tag_label(tag_name),
+        )
+
+    tag_edges = []
+
+    for (
+        artist_id,
+        tag_id,
+    ), weights in sorted(
+        tag_provider_weights.items(),
+        key=lambda item: (
+            str(item[0][0]),
+            item[0][1],
+        ),
+    ):
+        tag_edges.append(
+            {
+                "src": _artist_node_id(artist_id),
+                "dst": tag_id,
+                "kind": "tagged",
+                "weight": (sum(weights) / len(weights)),
+            }
+        )
+
+    # 7. Build musical tag nodes.
+    tag_nodes = []
+
+    for tag_id in sorted(
+        tag_artists,
+        key=lambda value: (
+            -len(tag_artists[value]),
+            value,
+        ),
+    ):
+        tag_nodes.append(
+            {
+                "id": tag_id,
+                "kind": "tag",
+                "label": tag_labels[tag_id],
+                "weight": float(len(tag_artists[tag_id])),
+            }
+        )
+
     # 8. Enforce the node limit.
+    # Established artists and musical tags receive
+    # priority over frontier artists.
     ordered_nodes = [
         *artist_nodes,
-        *frontier_nodes,
         *tag_nodes,
+        *frontier_nodes,
     ]
 
     nodes = ordered_nodes[:limit]
@@ -247,7 +336,10 @@ def build_taste_graph(
     # 9. Retain only edges with valid endpoints.
     edges = [
         edge
-        for edge in [*similarity_edges, *tag_edges]
+        for edge in [
+            *similarity_edges,
+            *tag_edges,
+        ]
         if edge["src"] in kept_ids and edge["dst"] in kept_ids
     ]
 
@@ -263,7 +355,10 @@ def build_taste_graph(
         artist_details[node_id] = {
             "songs": sorted(
                 songs_by_artist[artist_id].values(),
-                key=lambda song: (song["title"].lower(), song["id"]),
+                key=lambda song: (
+                    song["title"].lower(),
+                    song["id"],
+                ),
             )
         }
 
