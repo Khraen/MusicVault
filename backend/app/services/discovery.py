@@ -1,4 +1,3 @@
-
 """Database-backed graph-based music discovery service."""
 
 from __future__ import annotations
@@ -34,10 +33,10 @@ from db.queries.discovery import (
 from models.artist import Artist
 from models.song import Song
 
-
 # =========================================================
 # 1. Discovery Result Container
 # =========================================================
+
 
 @dataclass(frozen=True)
 class DiscoveryResult:
@@ -53,13 +52,11 @@ class DiscoveryResult:
 # 2. Track Feature Construction
 # =========================================================
 
+
 def build_track_features(song: Song) -> TrackFeatures:
     """Convert a database song into similarity-scoring features."""
 
-    artist_ids = frozenset(
-        str(credit.artist_id)
-        for credit in song.artist_credits
-    )
+    artist_ids = frozenset(str(credit.artist_id) for credit in song.artist_credits)
 
     genres = frozenset(
         genre.lower()
@@ -79,18 +76,51 @@ def build_track_features(song: Song) -> TrackFeatures:
 # 3. Artist Graph Construction
 # =========================================================
 
-def build_edges(inputs: DiscoveryInputs) -> list[Edge]:
-    """Convert stored artist relationships into graph edges."""
 
-    return [
-        Edge(
-            str(edge.src_artist_id),
-            str(edge.dst_artist_id),
-            edge.provider,
-            edge.weight,
+def build_edges(inputs: DiscoveryInputs) -> list[Edge]:
+    """Convert stored artist relationships into graph edges.
+
+    Deezer related-artist relationships are traversable in
+    both directions so artists with incoming relationships
+    can also initiate personalized discovery.
+
+    Original provider relationships remain unchanged in
+    the database.
+    """
+
+    edges = []
+
+    for relationship in inputs.edges:
+
+        source = str(relationship.src_artist_id)
+        target = str(relationship.dst_artist_id)
+
+        if source == target:
+            continue
+
+        edges.append(
+            Edge(
+                source,
+                target,
+                relationship.provider,
+                relationship.weight,
+            )
         )
-        for edge in inputs.edges
-    ]
+
+        # Deezer similarity relationships can be explored
+        # from either connected artist.
+        if relationship.provider == "deezer_related":
+
+            edges.append(
+                Edge(
+                    target,
+                    source,
+                    relationship.provider,
+                    relationship.weight,
+                )
+            )
+
+    return edges
 
 
 def build_catalog_artists(
@@ -119,6 +149,7 @@ def build_catalog_artists(
 # =========================================================
 # 4. Candidate Track Construction
 # =========================================================
+
 
 def build_catalog_tracks(
     songs: list[Song],
@@ -150,6 +181,7 @@ def build_catalog_tracks(
 # 5. Personalized User Seeds
 # =========================================================
 
+
 def build_user_seeds(
     inputs: DiscoveryInputs,
 ) -> UserSeeds:
@@ -169,8 +201,7 @@ def build_user_seeds(
     for preference in inputs.preferences:
 
         artist_ids = {
-            str(credit.artist_id)
-            for credit in preference.song.artist_credits
+            str(credit.artist_id) for credit in preference.song.artist_credits
         }
 
         if preference.preference_type == "saved":
@@ -178,6 +209,10 @@ def build_user_seeds(
 
         elif preference.preference_type == "liked":
             liked_artists.update(artist_ids)
+
+            # Liked artists must also contribute starting
+            # mass to personalized graph traversal.
+            saved_artists.update(artist_ids)
 
         elif preference.preference_type == "disliked":
             disliked_artists.update(artist_ids)
@@ -195,9 +230,7 @@ def build_user_seeds(
             key=lambda credit: credit.position,
         )
 
-        top_track_artists.append(
-            str(primary_artist.artist_id)
-        )
+        top_track_artists.append(str(primary_artist.artist_id))
 
     return UserSeeds(
         saved_artists=frozenset(saved_artists),
@@ -211,6 +244,7 @@ def build_user_seeds(
 # 6. Excluded Songs
 # =========================================================
 
+
 def build_exclusions(
     inputs: DiscoveryInputs,
 ) -> set[str]:
@@ -222,10 +256,7 @@ def build_exclusions(
         if preference.preference_type in ("disliked", "skipped")
     }
 
-    excluded.update(
-        str(song.id)
-        for song in inputs.recommendations.seeds
-    )
+    excluded.update(str(song.id) for song in inputs.recommendations.seeds)
 
     return excluded
 
@@ -233,6 +264,7 @@ def build_exclusions(
 # =========================================================
 # 7. Optional Artist Exploration
 # =========================================================
+
 
 def apply_artist_seed(
     seeds: UserSeeds,
@@ -250,7 +282,7 @@ def apply_artist_seed(
         raise ValueError("seed must use the artist:<uuid> format")
 
     try:
-        artist_id = str(uuid.UUID(seed[len(prefix):]))
+        artist_id = str(uuid.UUID(seed[len(prefix) :]))
 
     except ValueError as exc:
         raise ValueError("Invalid seed artist ID") from exc
@@ -264,15 +296,14 @@ def apply_artist_seed(
         seeds,
         saved_artists=frozenset({artist_id}),
         top_track_artists=(),
-        liked_artists=(
-            seeds.liked_artists | seeds.saved_artists
-        ),
+        liked_artists=(seeds.liked_artists | seeds.saved_artists),
     )
 
 
 # =========================================================
 # 8. Discovery Engine
 # =========================================================
+
 
 def generate_discovery(
     db: Session,
@@ -293,10 +324,7 @@ def generate_discovery(
         time_range,
     )
 
-    artists = {
-        str(artist.id): artist
-        for artist in inputs.artists
-    }
+    artists = {str(artist.id): artist for artist in inputs.artists}
 
     edges = build_edges(inputs)
     graph = build_graph(edges)
@@ -311,13 +339,10 @@ def generate_discovery(
 
     catalog_artists = build_catalog_artists(inputs)
 
-    catalog_tracks = build_catalog_tracks(
-        inputs.recommendations.candidates
-    )
+    catalog_tracks = build_catalog_tracks(inputs.recommendations.candidates)
 
     seed_features = [
-        build_track_features(song)
-        for song in inputs.recommendations.seeds
+        build_track_features(song) for song in inputs.recommendations.seeds
     ]
 
     exclusions = build_exclusions(inputs)
@@ -335,10 +360,7 @@ def generate_discovery(
         exclude=exclusions,
     )
 
-    songs = {
-        str(song.id): song
-        for song in inputs.recommendations.candidates
-    }
+    songs = {str(song.id): song for song in inputs.recommendations.candidates}
 
     return DiscoveryResult(
         algorithm_version=ALGORITHM_VERSION,
