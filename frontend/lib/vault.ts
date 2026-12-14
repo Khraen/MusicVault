@@ -91,3 +91,124 @@ export async function saveTrackToVault(
 
   return { ok: false, error: "unknown" };
 }
+
+
+export async function removeSongFromVault(
+  songId: string,
+): Promise<VaultResult<null>> {
+  try {
+    const response = await fetch(
+      `/api/v1/vault/${encodeURIComponent(songId)}`,
+      {
+        method: "DELETE",
+        credentials: "same-origin",
+      },
+    );
+
+    if (response.ok) {
+      return { ok: true, data: null };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, error: "unauthorized" };
+    }
+
+    if (response.status === 404) {
+      return { ok: false, error: "not_found" };
+    }
+
+    if (response.status >= 500) {
+      return { ok: false, error: "service_unavailable" };
+    }
+
+    return { ok: false, error: "unknown" };
+  } catch {
+    return { ok: false, error: "service_unavailable" };
+  }
+}
+
+
+
+export type CatalogSong = Omit<SavedSong, "preference_type">;
+
+export interface CatalogSearchResponse {
+  items: CatalogSong[];
+}
+
+export async function searchCatalog(
+  query: string,
+): Promise<VaultResult<CatalogSearchResponse>> {
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      limit: "30",
+    });
+
+    const response = await fetch(
+      `/api/v1/songs/search?${params.toString()}`,
+      {
+        method: "GET",
+        credentials: "same-origin",
+      },
+    );
+
+    if (response.ok) {
+      return {
+        ok: true,
+        data: await response.json(),
+      };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, error: "unauthorized" };
+    }
+
+    if (response.status >= 500) {
+      return { ok: false, error: "service_unavailable" };
+    }
+
+    return { ok: false, error: "unknown" };
+  } catch {
+    return { ok: false, error: "service_unavailable" };
+  }
+}
+
+export async function saveCatalogSongToVault(
+  songId: string,
+): Promise<VaultResult<SavedSong>> {
+  try {
+    const response = await fetch("/api/v1/vault", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        song_id: songId,
+      }),
+    });
+
+    if (response.ok) {
+      return {
+        ok: true,
+        data: await response.json(),
+      };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, error: "unauthorized" };
+    }
+
+    if (response.status === 404) {
+      return { ok: false, error: "not_found" };
+    }
+
+    if (response.status >= 500) {
+      return { ok: false, error: "service_unavailable" };
+    }
+
+    return { ok: false, error: "unknown" };
+  } catch {
+    return { ok: false, error: "service_unavailable" };
+  }
+}

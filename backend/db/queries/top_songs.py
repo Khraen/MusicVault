@@ -40,7 +40,7 @@ def save_top_songs(
             db.add(
                 UserTopSong(
                     user_id=user_id,
-                    song=_upsert_song(db, track),
+                    song=upsert_spotify_song(db, track),
                     time_range=time_range,
                     rank=rank,
                 )
@@ -97,7 +97,7 @@ def _unique_tracks(tracks: list[dict]) -> list[dict]:
     return unique
 
 
-def _upsert_song(db: Session, track: dict) -> Song:
+def upsert_spotify_song(db: Session, track: dict) -> Song:
     # Artists are resolved first, because _upsert_artists flushes the session
     # and a new song must not be flushed before its required fields are set.
     artists = track.get("artists") or []
