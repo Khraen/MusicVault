@@ -16,6 +16,7 @@ import {
 import {
   discoveryErrorMessage,
   getDeck,
+  getPreview,
   postSwipe,
   type DeckItem,
   type SwipeAction,
@@ -75,7 +76,12 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     id: string;
     action: SwipeAction;
   } | null>(null);
+
   const [playingId, setPlayingId] = useState<string | null>(null);
+
+  const [loadingPreviewId, setLoadingPreviewId] =
+    useState<string | null>(null);
+
   const [reloadKey, setReloadKey] = useState(0);
 
   const reducedMotion = useSyncExternalStore(
@@ -85,17 +91,24 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
   );
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  const previewRequestRef = useRef(0);
   const prefetching = useRef(false);
   const positions = useRef(new Map<string, number>());
+
   const pending = useRef<{
     id: string;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
 
+  // =========================================================
+  // 1. Component Cleanup
+  // =========================================================
+
   useEffect(() => {
     const element = audioRef.current;
 
     return () => {
+      previewRequestRef.current += 1;
       element?.pause();
 
       if (pending.current !== null) {
@@ -105,11 +118,19 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     };
   }, []);
 
+  // =========================================================
+  // 2. Load Initial Discovery Deck
+  // =========================================================
+
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      const result = await getDeck({ limit: DECK_LIMIT, exclude: [], seed });
+      const result = await getDeck({
+        limit: DECK_LIMIT,
+        exclude: [],
+        seed,
+      });
 
       if (cancelled) {
         return;
@@ -124,6 +145,7 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
       positions.current = new Map(
         result.data.items.map((item, index) => [item.song.id, index]),
       );
+
       setItems(result.data.items);
       setShownIds(result.data.items.map((item) => item.song.id));
       setDrained(result.data.items.length === 0);
@@ -132,10 +154,15 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     }
 
     void load();
+
     return () => {
       cancelled = true;
     };
   }, [seed, reloadKey]);
+
+  // =========================================================
+  // 3. Prefetch Additional Recommendations
+  // =========================================================
 
   useEffect(() => {
     if (
@@ -155,9 +182,11 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
         exclude: shownIds,
         seed,
       });
+
       prefetching.current = false;
 
-      // No cleanup cancel: every swipe re-runs this effect and would drop the refill.
+      // No cleanup cancel: every swipe re-runs this effect
+      // and would drop the refill.
       if (!result.ok) {
         return;
       }
@@ -177,6 +206,7 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
           (item) => !previous.some((held) => held.song.id === item.song.id),
         ),
       ]);
+
       setShownIds((previous) => [
         ...previous,
         ...result.data.items
@@ -188,7 +218,13 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     void loadMore();
   }, [status, drained, items.length, shownIds, seed]);
 
+  // =========================================================
+  // 4. Audio Preview Playback
+  // =========================================================
+
   function stopAudio() {
+    previewRequestRef.current += 1;
+
     const element = audioRef.current;
 
     if (element !== null) {
@@ -197,27 +233,80 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     }
 
     setPlayingId(null);
+    setLoadingPreviewId(null);
   }
 
-  function togglePlay(song: SwipeSong) {
+  async function togglePlay(song: SwipeSong) {
     const element = audioRef.current;
 
-    if (element === null || song.preview_url === null) {
+    if (
+      element === null ||
+      song.preview_url === null ||
+      leaving !== null
+    ) {
       return;
     }
 
-    if (playingId === song.id) {
-      element.pause();
-      setPlayingId(null);
+    // Stop playback or cancel a pending preview request.
+    if (
+      playingId === song.id ||
+      loadingPreviewId === song.id
+    ) {
+      stopAudio();
       return;
     }
 
-    element.src = song.preview_url;
-    void element
-      .play()
-      .then(() => setPlayingId(song.id))
-      .catch(() => setPlayingId(null));
+    stopAudio();
+
+    const requestId = previewRequestRef.current;
+
+    setError("");
+    setLoadingPreviewId(song.id);
+
+    try {
+      // Retrieve a current preview URL from the backend.
+      const result = await getPreview(song.id);
+
+      // Ignore requests belonging to a previous song.
+      if (requestId !== previewRequestRef.current) {
+        return;
+      }
+
+      if (!result.ok) {
+        setError(
+          result.error === "unauthorized"
+            ? "Sign in to listen to audio previews."
+            : "Audio preview unavailable. Please try again.",
+        );
+        return;
+      }
+
+      element.src = result.data.preview_url;
+
+      await element.play();
+
+      if (requestId !== previewRequestRef.current) {
+        return;
+      }
+
+      setPlayingId(song.id);
+    } catch {
+      if (requestId === previewRequestRef.current) {
+        setPlayingId(null);
+        setError(
+          "Unable to play audio preview. Please try again.",
+        );
+      }
+    } finally {
+      if (requestId === previewRequestRef.current) {
+        setLoadingPreviewId(null);
+      }
+    }
   }
+
+  // =========================================================
+  // 5. Record Swipe Actions
+  // =========================================================
 
   function decide(item: DeckItem, action: SwipeAction) {
     if (leaving !== null) {
@@ -228,7 +317,9 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
 
     setError("");
     setAnnouncement(`${ANNOUNCE[action]} ${song.title} by ${song.artist}`);
+
     stopAudio();
+
     setLeaving({ id: song.id, action });
 
     void postSwipe(
@@ -256,7 +347,11 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
           ? previous
           : [item, ...previous],
       );
-      setShownIds((previous) => previous.filter((id) => id !== song.id));
+
+      setShownIds((previous) =>
+        previous.filter((id) => id !== song.id),
+      );
+
       setError(discoveryErrorMessage(result.error));
     });
 
@@ -264,6 +359,7 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
       () => {
         pending.current = null;
         setLeaving(null);
+
         setItems((previous) =>
           previous.filter((held) => held.song.id !== song.id),
         );
@@ -275,10 +371,15 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
   }
 
   function retry() {
+    stopAudio();
     setStatus("loading");
     setError("");
     setReloadKey((key) => key + 1);
   }
+
+  // =========================================================
+  // 6. Keyboard Controls
+  // =========================================================
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const top = items[0];
@@ -294,7 +395,7 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
       }
 
       event.preventDefault();
-      togglePlay(top.song);
+      void togglePlay(top.song);
       return;
     }
 
@@ -308,13 +409,21 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
     decide(top, action);
   }
 
+  // =========================================================
+  // 7. Render Discovery Deck
+  // =========================================================
+
   const top = items[0];
 
   let body;
 
   if (status === "error") {
     body = (
-      <Surface as="section" tone="paper" className="grid justify-items-start gap-5">
+      <Surface
+        as="section"
+        tone="paper"
+        className="grid justify-items-start gap-5"
+      >
         <h2 className="text-balance text-[28px] font-semibold leading-[1.15] tracking-[-0.015em]">
           Swipe deck unavailable
         </h2>
@@ -323,14 +432,23 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
           {error}
         </p>
 
-        <Button type="button" variant="secondary" size="md" onClick={retry}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="md"
+          onClick={retry}
+        >
           Try again
         </Button>
       </Surface>
     );
   } else if (top === undefined) {
     body = drained ? (
-      <Surface as="section" tone="paper" className="grid justify-items-start gap-5">
+      <Surface
+        as="section"
+        tone="paper"
+        className="grid justify-items-start gap-5"
+      >
         <h2 className="text-balance text-[28px] font-semibold leading-[1.15] tracking-[-0.015em]">
           That is every song for now
         </h2>
@@ -352,7 +470,9 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
         <div className="grid justify-items-center gap-4">
           <LoadingStack size={72} label="Loading songs to swipe" />
 
-          <p className="text-[16px] text-olive/70">Picking songs for you.</p>
+          <p className="text-[16px] text-olive/70">
+            Picking songs for you.
+          </p>
         </div>
       </Surface>
     );
@@ -379,7 +499,8 @@ export function SwipeDeck({ seed, simulateFailure }: SwipeDeckProps) {
               }
               reducedMotion={reducedMotion}
               playing={playingId === item.song.id}
-              onTogglePlay={() => togglePlay(item.song)}
+              loadingPreview={loadingPreviewId === item.song.id}
+              onTogglePlay={() => void togglePlay(item.song)}
               onDecide={(action) => decide(item, action)}
             />
           ))}
