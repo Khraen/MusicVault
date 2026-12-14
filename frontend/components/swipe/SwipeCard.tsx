@@ -16,7 +16,8 @@ const TILT_PER_PX = 0.06;
 const MAX_TILT = 8;
 const LEAVE_DISTANCE = 520;
 
-// Offsets must beat what origin-top scaling trims, or the peeks hide behind the top card.
+// Offsets must beat what origin-top scaling trims,
+// or the peeks hide behind the top card.
 const DEPTH_CLASSES = [
   "z-30 touch-none select-none",
   "pointer-events-none z-20 origin-top translate-y-6 scale-[0.98] opacity-70",
@@ -45,7 +46,10 @@ function leaveStyle(
   }
 
   if (action === "skip") {
-    return { transform: `translateY(${LEAVE_DISTANCE}px)`, opacity: 0 };
+    return {
+      transform: `translateY(${LEAVE_DISTANCE}px)`,
+      opacity: 0,
+    };
   }
 
   const direction = action === "keep" ? 1 : -1;
@@ -56,7 +60,10 @@ function leaveStyle(
   };
 }
 
-function motionClasses(dragging: boolean, leaving: boolean): string {
+function motionClasses(
+  dragging: boolean,
+  leaving: boolean,
+): string {
   if (dragging) {
     return "transition-none";
   }
@@ -74,6 +81,7 @@ type SwipeCardProps = {
   leaving: SwipeAction | null;
   reducedMotion: boolean;
   playing: boolean;
+  loadingPreview: boolean;
   onTogglePlay: () => void;
   onDecide: (action: SwipeAction) => void;
 };
@@ -84,18 +92,28 @@ export function SwipeCard({
   leaving,
   reducedMotion,
   playing,
+  loadingPreview,
   onTogglePlay,
   onDecide,
 }: SwipeCardProps) {
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
+
   const start = useRef({ x: 0, time: 0 });
 
   const { song } = item;
+
   const top = depth === 0;
+
   const hasPreview = song.preview_url !== null;
 
-  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+  // =========================================================
+  // 1. Swipe Pointer Interactions
+  // =========================================================
+
+  function handlePointerDown(
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) {
     if (!top || leaving !== null || event.button !== 0) {
       return;
     }
@@ -106,11 +124,18 @@ export function SwipeCard({
     }
 
     event.currentTarget.setPointerCapture(event.pointerId);
-    start.current = { x: event.clientX, time: event.timeStamp };
+
+    start.current = {
+      x: event.clientX,
+      time: event.timeStamp,
+    };
+
     setDragging(true);
   }
 
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+  function handlePointerMove(
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) {
     if (!dragging) {
       return;
     }
@@ -118,7 +143,9 @@ export function SwipeCard({
     setDx(event.clientX - start.current.x);
   }
 
-  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+  function handlePointerUp(
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) {
     if (!dragging) {
       return;
     }
@@ -128,8 +155,10 @@ export function SwipeCard({
     const distance = event.clientX - start.current.x;
     const travelled = Math.abs(distance);
     const elapsed = Math.max(1, event.timeStamp - start.current.time);
+
     const flicked =
-      travelled > FLICK_DISTANCE && travelled / elapsed > FLICK_VELOCITY;
+      travelled > FLICK_DISTANCE &&
+      travelled / elapsed > FLICK_VELOCITY;
 
     if (travelled > COMMIT_DISTANCE || flicked) {
       onDecide(distance > 0 ? "keep" : "pass");
@@ -144,25 +173,55 @@ export function SwipeCard({
     setDx(0);
   }
 
-  const dragged = dragging || dx !== 0;
-  const tilt = reducedMotion ? 0 : clampTilt(dx * TILT_PER_PX);
+  // =========================================================
+  // 2. Card Animation
+  // =========================================================
 
-  /* Drag and leave transforms are per-pointer values, so no static class fits. */
+  const dragged = dragging || dx !== 0;
+
+  const tilt = reducedMotion
+    ? 0
+    : clampTilt(dx * TILT_PER_PX);
+
+  // Drag and leave transforms are per-pointer values,
+  // so no static class fits.
   let style: CSSProperties | undefined;
+
   if (leaving !== null) {
     style = leaveStyle(leaving, reducedMotion);
   } else if (dragged) {
-    style = { transform: `translateX(${dx}px) rotate(${tilt}deg)` };
+    style = {
+      transform: `translateX(${dx}px) rotate(${tilt}deg)`,
+    };
   }
 
+  // =========================================================
+  // 3. Audio Preview State
+  // =========================================================
+
   const previewLabel = hasPreview
-    ? `${playing ? "Pause" : "Play"} preview of ${song.title}`
+    ? `${
+        loadingPreview
+          ? "Cancel loading"
+          : playing
+            ? "Pause"
+            : "Play"
+      } preview of ${song.title}`
     : `No preview for ${song.title}`;
 
   let previewText = "No preview";
+
   if (hasPreview) {
-    previewText = playing ? "Playing" : "Preview";
+    previewText = loadingPreview
+      ? "Loading preview..."
+      : playing
+        ? "Playing"
+        : "Preview";
   }
+
+  // =========================================================
+  // 4. Render Song Card
+  // =========================================================
 
   return (
     <div
@@ -209,7 +268,9 @@ export function SwipeCard({
             {song.artist}
           </p>
 
-          <p className="text-[13px] text-olive/70">{song.album}</p>
+          <p className="text-[13px] text-olive/70">
+            {song.album}
+          </p>
         </div>
 
         <p className="text-[15px] leading-[1.45] text-olive/70">
@@ -222,7 +283,7 @@ export function SwipeCard({
               size={48}
               tone="blush"
               label={previewLabel}
-              disabled={!hasPreview}
+              disabled={!hasPreview || leaving !== null}
               className="disabled:text-olive/45"
               onClick={onTogglePlay}
             >
@@ -234,7 +295,12 @@ export function SwipeCard({
             </IconButton>
 
             <span
-              className={`text-[15px] ${hasPreview ? "text-olive/70" : "text-olive/45"}`}
+              aria-live="polite"
+              className={`text-[15px] ${
+                hasPreview
+                  ? "text-olive/70"
+                  : "text-olive/45"
+              }`}
             >
               {previewText}
             </span>

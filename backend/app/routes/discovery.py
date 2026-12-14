@@ -3,6 +3,7 @@
 import uuid
 from typing import ClassVar
 
+import requests
 from flask import current_app, g
 from flask.views import MethodView
 from flask_smorest import Blueprint, abort
@@ -12,15 +13,27 @@ from app.auth import login_required
 from app.schemas.discovery import (
     DiscoveryQuerySchema,
     DiscoveryResponseSchema,
+    PreviewResponseSchema,
 )
 from app.services.discovery import generate_discovery
+from app.services.preview import (
+    PreviewUnavailable,
+    resolve_preview,
+)
+from crawler.pacing import TokenBucket
+from crawler.providers.deezer import DeezerClient, DeezerError
+from crawler.runtime import deezer_rps
 from db.session import SessionLocal
+from models.song import Song
 
 discovery_bp = Blueprint(
     "discovery",
     __name__,
     description="Graph-based personalized music discovery",
 )
+
+# Shared rate limiter for on-demand preview requests.
+_preview_limiter = TokenBucket(deezer_rps())
 
 
 # =========================================================
@@ -151,3 +164,81 @@ class DiscoveryResource(MethodView):
             "items": items,
             "algorithm_version": result.algorithm_version,
         }
+
+
+# =========================================================
+# 3. On-Demand Audio Preview Endpoint
+# =========================================================
+
+
+@discovery_bp.route("/songs/<uuid:song_id>/preview")
+class PreviewResource(MethodView):
+
+    decorators: ClassVar[list] = [login_required]
+
+    @discovery_bp.response(
+        200,
+        PreviewResponseSchema,
+    )
+    @discovery_bp.alt_response(
+        401,
+        description="Not logged in",
+    )
+    @discovery_bp.alt_response(
+        404,
+        description="Song or audio preview unavailable",
+    )
+    @discovery_bp.alt_response(
+        503,
+        description="Preview service temporarily unavailable",
+    )
+    def get(self, song_id):
+        """Return a current audio preview for a song."""
+
+        with SessionLocal() as db:
+            try:
+                song = db.get(Song, song_id)
+
+                if song is None:
+                    abort(404, message="Song not found")
+
+                with requests.Session() as session:
+                    client = DeezerClient(
+                        limiter=_preview_limiter,
+                        session=session,
+                    )
+
+                    preview_url = resolve_preview(
+                        db=db,
+                        song=song,
+                        client=client,
+                    )
+
+                return {
+                    "song_id": song_id,
+                    "preview_url": preview_url,
+                }
+
+            except PreviewUnavailable:
+                abort(404, message="Audio preview unavailable")
+
+            except DeezerError:
+                current_app.logger.warning(
+                    "Deezer preview retrieval failed for song %s",
+                    song_id,
+                )
+
+                abort(
+                    503,
+                    message="Audio preview temporarily unavailable",
+                )
+
+            except SQLAlchemyError:
+                db.rollback()
+
+                current_app.logger.exception("Failed to resolve audio preview")
+
+                abort(
+                    503,
+                    message="MusicVault database temporarily unavailable",
+                )

@@ -1,4 +1,3 @@
-
 export type SwipeSong = {
   id: string;
   title: string;
@@ -39,7 +38,10 @@ export type SwipeRecord = {
   preference_type: string;
 };
 
-export type DiscoveryError = "unauthorized" | "service_unavailable" | "unknown";
+export type DiscoveryError =
+  | "unauthorized"
+  | "service_unavailable"
+  | "unknown";
 
 export type DeckResult =
   | {
@@ -55,6 +57,19 @@ export type SwipeResult =
   | {
       ok: true;
       data: SwipeRecord;
+    }
+  | {
+      ok: false;
+      error: DiscoveryError;
+    };
+
+export type PreviewResult =
+  | {
+      ok: true;
+      data: {
+        song_id: string;
+        preview_url: string;
+      };
     }
   | {
       ok: false;
@@ -235,6 +250,44 @@ export async function postSwipe(
       },
       body: JSON.stringify(input),
     });
+
+    if (response.ok) {
+      return {
+        ok: true,
+        data: await response.json(),
+      };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, error: "unauthorized" };
+    }
+
+    if (response.status >= 500) {
+      return { ok: false, error: "service_unavailable" };
+    }
+
+    return { ok: false, error: "unknown" };
+  } catch {
+    return { ok: false, error: "service_unavailable" };
+  }
+}
+
+// =========================================================
+// 4. Retrieve Audio Preview
+// =========================================================
+
+export async function getPreview(
+  songId: string,
+): Promise<PreviewResult> {
+  try {
+    const response = await fetch(
+      `/api/v1/songs/${encodeURIComponent(songId)}/preview`,
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      },
+    );
 
     if (response.ok) {
       return {

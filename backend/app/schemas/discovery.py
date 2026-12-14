@@ -113,3 +113,14 @@ class DiscoveryResponseSchema(Schema):
     )
 
     algorithm_version = fields.String(required=True)
+
+
+# =========================================================
+# 7. Audio Preview Response
+# =========================================================
+
+
+class PreviewResponseSchema(Schema):
+    song_id = fields.UUID(required=True)
+
+    preview_url = fields.Url(required=True)
