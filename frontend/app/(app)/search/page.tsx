@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/ui/PageHeader";
-import { SongSearch } from "@/components/search/SongSearch";
+import { SearchSource } from "@/components/search/SearchSource";
 
 export const metadata: Metadata = {
   title: "Search · MusicVault",
@@ -15,7 +15,7 @@ export default function SearchPage() {
         description="Pick a few starting songs. We dig from there."
       />
 
-      <SongSearch />     
+      <SearchSource />     
     </>
   );
 }
